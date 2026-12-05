@@ -25,6 +25,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { TodayDesk } from "@/components/today-desk";
 import { ActivityDesk } from "@/components/activity-desk";
 import { ResearchStatus } from "@/components/research-status";
+import { leadQueueStatus, leadsForQueue, type LeadQueueMode } from "@/lib/lead-queue";
 
 type View = "today" | "research" | "outreach" | "conversations" | "bookings" | "activity";
 type EvidenceKind = Lead["evidence"][number]["kind"];
@@ -87,17 +88,19 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
   const [evidenceNotice, setEvidenceNotice] = useState("");
   const [verifyingEvidence, setVerifyingEvidence] = useState(false);
 
+  const queueMode: LeadQueueMode = view === "outreach" ? "outreach" : "research";
+  const queueLeads = useMemo(() => leadsForQueue(leads, queueMode), [leads, queueMode]);
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return leads;
-    return leads.filter((lead) =>
+    if (!needle) return queueLeads;
+    return queueLeads.filter((lead) =>
       [lead.company, lead.category, lead.location, lead.contactRole].some((value) =>
         value.toLowerCase().includes(needle)
       )
     );
-  }, [leads, query]);
+  }, [queueLeads, query]);
 
-  const selected = leads.find((lead) => lead.id === selectedId) ?? filtered[0];
+  const selected = filtered.find((lead) => lead.id === selectedId) ?? filtered[0];
   const hasRequiredDraftEvidence = Boolean(selected?.evidence.some((item) => item.kind === "commerce") && selected?.evidence.some((item) => item.kind === "trigger"));
   const canApprove = selected?.status === "qualified" && hasRequiredDraftEvidence;
 
@@ -114,6 +117,23 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
     setContactRole("");
     setAgentRun(null);
     setMobileDetail(true);
+  }
+
+  function openView(target: View) {
+    setView(target);
+    setQuery("");
+    setMobileDetail(false);
+    setEditing(false);
+    setNotice("");
+    setAgentRun(null);
+    if (target === "research") {
+      setSelectedId((current) => leads.some((lead) => lead.id === current) ? current : leads[0]?.id ?? "");
+    }
+    if (target === "outreach") {
+      setSelectedId((current) => leads.some((lead) => lead.id === current && lead.status === "qualified")
+        ? current
+        : leads.find((lead) => lead.status === "qualified")?.id ?? "");
+    }
   }
 
   async function submitReviewedEvidence(event: FormEvent<HTMLFormElement>) {
@@ -283,7 +303,7 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
               data-active={view === item.id}
               key={item.id}
               type="button"
-              onClick={() => setView(item.id)}
+              onClick={() => openView(item.id)}
               aria-current={view === item.id ? "page" : undefined}
             >
               <Icon size={17} aria-hidden="true" /> {item.label}
@@ -293,14 +313,15 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
       </nav>
 
       <main id="main" className="workspace">
-        {view === "today" ? <TodayDesk leads={leads} onNavigate={(target) => setView(target)} /> : view === "research" || view === "outreach" ? (
+        {view === "today" ? <TodayDesk leads={leads} onNavigate={openView} /> : view === "research" || view === "outreach" ? (
           <>
             <section className="queue" aria-label="Lead queue" data-mobile-hidden={mobileDetail}>
               <div className="queue__header">
                 <div>
                   <h1>{view === "research" ? "Evidence queue" : "Approval queue"}</h1>
-                  <p>{filtered.length} sourced companies</p>
+                  <p>{queueMode === "research" ? `${queueLeads.length} sourced companies` : `${queueLeads.length} qualified ${queueLeads.length === 1 ? "lead" : "leads"}`}</p>
                 </div>
+                <p className="queue__description">{queueMode === "research" ? "Verify sources and qualification gates." : "Review qualified drafts and control delivery."}</p>
                 <label className="search-field">
                   <span className="visually-hidden">Search companies</span>
                   <Search size={17} aria-hidden="true" />
@@ -330,15 +351,17 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
                       <span>{lead.category}, {lead.location}</span>
                     </span>
                     <span className="lead-row__score fig">{lead.score}</span>
-                    <span className="lead-row__status" data-status={lead.draft.status}>
-                      {lead.draft.status === "pending" ? leadBand(lead) : lead.draft.status}
+                    <span className="lead-row__status" data-status={queueMode === "research" ? lead.status : lead.draft.status}>
+                      {leadQueueStatus(lead, queueMode)}
                     </span>
                   </a>
                 )) : (
                   <div className="empty-state">
                     <strong>No companies match that search.</strong>
-                    <p>Clear the search to return to the full review queue.</p>
-                    <button className="button button--quiet" type="button" onClick={() => setQuery("")}>Clear search</button>
+                    <p>{queueMode === "outreach" && !query ? "Complete qualification in Research before drafting outreach." : "Clear the search to return to this queue."}</p>
+                    {queueMode === "outreach" && !query
+                      ? <button className="button button--quiet" type="button" onClick={() => openView("research")}>Open Research</button>
+                      : <button className="button button--quiet" type="button" onClick={() => setQuery("")}>Clear search</button>}
                   </div>
                 )}
               </div>
@@ -348,9 +371,10 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
               <section className="lead-workbench" aria-label={`${selected.company} review`} data-mobile-open={mobileDetail}>
                 <header className="lead-heading">
                   <button className="mobile-back" type="button" onClick={() => setMobileDetail(false)}>
-                    <ChevronLeft size={17} aria-hidden="true" /> Evidence queue
+                    <ChevronLeft size={17} aria-hidden="true" /> {view === "research" ? "Evidence queue" : "Approval queue"}
                   </button>
                   <div>
+                    <span className="lead-heading__mode">{view === "research" ? "Evidence review" : "Qualified outreach"}</span>
                     <div className="lead-heading__title">
                       <h2>{selected.company}</h2>
                       <a href={`https://${selected.domain}`} target="_blank" rel="noreferrer" aria-label={`Open ${selected.company} website`}>
@@ -365,8 +389,8 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
                   </div>
                 </header>
 
-                <div className="review-grid">
-                  <section className="evidence-pane" aria-labelledby="evidence-title">
+                <div className="review-grid" data-mode={view}>
+                  {view === "research" ? <section className="evidence-pane" aria-labelledby="evidence-title">
                     <div className="pane-heading">
                       <h3 id="evidence-title">Why this company</h3>
                       <span>{selected.evidence.length} sources</span>
@@ -391,8 +415,7 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
                       <strong>Verify before sending</strong>
                       {selected.gaps.length ? <ul>{selected.gaps.map((gap) => <li key={gap}>{gap}</li>)}</ul> : <p>All required qualification gates are verified.</p>}
                     </div>
-                    {view === "research" ? (
-                      <details className="evidence-review">
+                    <details className="evidence-review">
                         <summary><Plus size={16} aria-hidden="true" /> Verify public evidence</summary>
                         <form onSubmit={submitReviewedEvidence}>
                           <p>The server re-fetches this page and saves evidence only when the exact excerpt is present.</p>
@@ -431,11 +454,14 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
                           </button>
                           {evidenceNotice ? <p className="notice" role="status">{evidenceNotice}</p> : null}
                         </form>
-                      </details>
-                    ) : null}
-                  </section>
+                    </details>
+                  </section> : null}
 
-                  <section className="draft-pane" aria-labelledby="draft-title">
+                  {view === "outreach" ? <section className="draft-pane" aria-labelledby="draft-title">
+                    <div className="outreach-context">
+                      <div><ShieldCheck size={18} aria-hidden="true" /><p><strong>Qualified for outreach</strong><span>{selected.evidence.length} verified sources support this draft.</span></p></div>
+                      <button className="button button--quiet" type="button" onClick={() => openView("research")}>Review evidence</button>
+                    </div>
                     <div className="pane-heading">
                       <h3 id="draft-title">Grounded email</h3>
                       <span className="draft-state" data-status={selected.draft.status}>{selected.draft.status}</span>
@@ -525,7 +551,7 @@ export function SalesDesk({ initialLeads }: { initialLeads: Lead[] }) {
                         </button>
                       ) : null}
                     </div>
-                  </section>
+                  </section> : null}
                 </div>
               </section>
             ) : null}

@@ -55,7 +55,7 @@ When public crawling cannot establish a gate, the Research workspace includes a 
 - Sandbox-only Resend delivery with persisted idempotency and failure states.
 - Persistent Demo Inbox, rules-first replies, human ownership, audited simulated human replies, suppression, and duplicate-message protection.
 - Google Calendar free/busy calculation, working hours, buffers, minimum notice, DST handling, availability recheck, and idempotent event creation.
-- Today, Research, Outreach, Conversations, Bookings, and Activity operator screens.
+- Today, a complete Research evidence queue, a qualified-only Outreach approval queue, Conversations, Bookings, and Activity operator screens.
 - LangSmith-compatible 150-case reply benchmark, paced for the free provider token limit, with latency, safety, quality, and zero-cash cost reporting.
 - Public health status, CI verification, scheduled research, and scheduled benchmark workflows.
 
@@ -112,7 +112,7 @@ Copy [.env.example](./.env.example). Production requires durable Turso credentia
 
 Current credential-free result:
 
-- 87 JavaScript/TypeScript tests and five Python crawler tests pass.
+- 90 JavaScript/TypeScript tests and five Python crawler tests pass.
 - All six migrations apply to an empty in-memory database.
 - TypeScript passes.
 - The optimized Next.js production build passes.

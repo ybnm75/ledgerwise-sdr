@@ -22,6 +22,8 @@ Vercel serves the application and synchronous APIs. Long research runs execute i
 4. Provider adapters: Scrapy, Groq, capped Firecrawl fallback, Google Calendar, Resend sandbox, and LangSmith.
 5. Persistence: migrations, immutable revisions, audit events, quota counters, and recovery states.
 
+Research and Outreach read the same durable lead records but expose different operator boundaries: Research shows every sourced company and evidence-verification controls, while Outreach admits only qualified leads and exposes draft, approval, and delivery controls.
+
 ## Research pipeline
 
 ```text

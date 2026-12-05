@@ -137,7 +137,14 @@ try {
   const firstLead = await page.$(".lead-row");
   expect(Boolean(firstLead), "Research queue has no selectable lead.");
   await firstLead.click();
-  await page.waitForSelector(".lead-workbench");
+  await page.waitForSelector(".lead-workbench .evidence-pane");
+  const researchHasDraftControls = await page.$(".lead-workbench .draft-pane");
+  expect(!researchHasDraftControls, "Research must not expose outreach draft controls.");
+  await clickButton("Outreach");
+  await page.waitForSelector(".lead-workbench .draft-pane");
+  const outreachHasEvidenceForm = await page.$(".lead-workbench .evidence-pane");
+  expect(!outreachHasEvidenceForm, "Outreach must not expose the evidence-review workspace.");
+  await waitForText("qualified lead");
   await assertInteractionNames();
 
   const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
@@ -147,9 +154,10 @@ try {
   await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 1 });
   await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 30_000 });
   await loginIfNeeded();
-  await clickButton("Research");
+  await clickButton("Outreach");
+  await page.waitForSelector(".lead-row", { timeout: 15_000 });
   const mobileLead = await page.$(".lead-row");
-  expect(Boolean(mobileLead), "Mobile research queue has no selectable lead.");
+  expect(Boolean(mobileLead), "Mobile outreach queue has no qualified lead.");
   await mobileLead.click();
   await page.waitForSelector('.lead-workbench[data-mobile-open="true"]');
   const backVisible = await page.$eval(".mobile-back", (item) => getComputedStyle(item).display !== "none");
