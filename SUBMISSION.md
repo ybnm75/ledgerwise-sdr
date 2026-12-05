@@ -40,7 +40,7 @@ It should not be described as having zero remaining gaps. The strict limitations
 
 ## Quantitative evidence
 
-- 74 JavaScript/TypeScript tests and five Python crawler tests pass.
+- 77 JavaScript/TypeScript tests and five Python crawler tests pass.
 - The optimized Next.js production build passes.
 - GitHub verification passes on Node 24 action runtimes.
 - Production dependency audit: zero known vulnerabilities.
