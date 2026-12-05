@@ -49,7 +49,7 @@ The AI also surfaced several implementation defects during end-to-end verificati
 
 ## Validation performed
 
-- 77 JavaScript/TypeScript tests and five Python crawler tests pass across authentication, agent planning, qualification, route contracts, provider parsing, policy, evidence freshness, email gating, calendar behavior, research refresh, page selection, and same-site crawling.
+- 81 JavaScript/TypeScript tests and five Python crawler tests pass across authentication, agent planning, qualification, route contracts, provider parsing, policy, conversation state priority, evidence freshness, email gating, calendar behavior, research refresh, page selection, and same-site crawling.
 - All six migrations apply to a fresh in-memory database.
 - TypeScript and the optimized Next.js production build pass.
 - The local 20-case benchmark smoke suite passes 20/20.

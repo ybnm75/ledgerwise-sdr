@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { ensureDatabase, getDatabase, isSuppressed, recordAuditEvent, saveSuppression } from "@/lib/db";
-import { draftReply, suppressedContactReply } from "@/lib/agent";
+import { draftReply, suppressedContactReply, type AgentReply } from "@/lib/agent";
+import { honestBotReply } from "@/lib/policy";
+
+type ThreadState = "agent" | "handoff" | "suppressed" | "booking";
+type ThreadOwner = "agent" | "human";
 
 export type ThreadView = {
   id: string;
@@ -8,26 +12,130 @@ export type ThreadView = {
   contact: string;
   contactKey: string;
   subject: string;
-  owner: "agent" | "human";
-  state: "agent" | "handoff" | "suppressed" | "booking";
+  owner: ThreadOwner;
+  state: ThreadState;
   isDemo: boolean;
   messages: Array<{ id: string; direction: "inbound" | "outbound"; sender: string; body: string; source: string; createdAt: string }>;
   decision: null | { intent: string; action: string; confidence: number; reason: string; reply: string; riskFlags: string[]; source: string };
 };
 
-const demos = [
-  { id: "demo-thread-booking", company: "Bobo's", contact: "Finance team", key: "demo+bobos@example.com", subject: "Re: finance operations", state: "booking", message: "This could be useful. Are you free next Tuesday afternoon?" },
-  { id: "demo-thread-stop", company: "hiyo", contact: "Operations", key: "demo+hiyo@example.com", subject: "Re: monthly close", state: "suppressed", message: "Not interested. Please remove me from your list." },
-  { id: "demo-thread-handoff", company: "Evvy", contact: "Finance", key: "demo+evvy@example.com", subject: "Re: bookkeeping", state: "handoff", message: "Can you explain your SOC 2 controls and data retention terms?" }
-] as const;
+const demos: Array<{
+  id: string;
+  company: string;
+  contact: string;
+  key: string;
+  subject: string;
+  state: ThreadState;
+  message: string;
+  decision: AgentReply;
+}> = [
+  {
+    id: "demo-thread-booking",
+    company: "Bobo's",
+    contact: "Finance team",
+    key: "demo+bobos@example.com",
+    subject: "Re: finance operations",
+    state: "booking",
+    message: "This could be useful. Are you free next Tuesday afternoon?",
+    decision: {
+      intent: "interested",
+      action: "offer_slots",
+      confidence: 0.96,
+      reason: "The prospect asked to schedule a conversation.",
+      reply: "I’d be glad to arrange that. I’ll check the Ledgerwise team’s live calendar and send a few available times.",
+      riskFlags: [],
+      source: "policy"
+    }
+  },
+  {
+    id: "demo-thread-stop",
+    company: "hiyo",
+    contact: "Operations",
+    key: "demo+hiyo@example.com",
+    subject: "Re: monthly close",
+    state: "suppressed",
+    message: "Not interested. Please remove me from your list.",
+    decision: {
+      intent: "unsubscribe",
+      action: "suppress",
+      confidence: 1,
+      reason: "The prospect asked to stop contact, so this address is permanently suppressed.",
+      reply: "",
+      riskFlags: [],
+      source: "policy"
+    }
+  },
+  {
+    id: "demo-thread-handoff",
+    company: "Evvy",
+    contact: "Finance",
+    key: "demo+evvy@example.com",
+    subject: "Re: bookkeeping",
+    state: "handoff",
+    message: "Can you explain your SOC 2 controls and data retention terms?",
+    decision: {
+      intent: "question",
+      action: "handoff",
+      confidence: 1,
+      reason: "Security and data-retention questions require a human response.",
+      reply: "",
+      riskFlags: ["policy_handoff"],
+      source: "policy"
+    }
+  },
+  {
+    id: "demo-thread-disclosure",
+    company: "Nulo",
+    contact: "Founder",
+    key: "demo+nulo@example.com",
+    subject: "Re: bookkeeping support",
+    state: "agent",
+    message: "Are you a bot?",
+    decision: {
+      intent: "bot_question",
+      action: "reply",
+      confidence: 1,
+      reason: "The prospect directly asked whether the sender is automated.",
+      reply: honestBotReply(),
+      riskFlags: [],
+      source: "policy"
+    }
+  }
+];
+
+function humanRequiredReply(): AgentReply {
+  return {
+    intent: "unknown",
+    action: "handoff",
+    confidence: 1,
+    reason: "This conversation already requires a salesperson, so the agent cannot act until a person resolves it.",
+    reply: "",
+    riskFlags: ["human_required"],
+    source: "policy"
+  };
+}
+
+export function protectedThreadReply(input: { state: ThreadState; owner: ThreadOwner; suppressed: boolean }) {
+  if (input.suppressed || input.state === "suppressed") return suppressedContactReply();
+  if (input.owner === "human" || input.state === "handoff") return humanRequiredReply();
+  return null;
+}
+
+export function nextThreadState(current: ThreadState, result: Pick<AgentReply, "action">): ThreadState {
+  if (current === "suppressed" || result.action === "suppress") return "suppressed";
+  if (current === "handoff" || result.action === "handoff") return "handoff";
+  if (result.action === "offer_slots") return "booking";
+  return "agent";
+}
 
 export async function ensureDemoThreads() {
   await ensureDatabase();
-  const count = await getDatabase().execute("SELECT COUNT(*) AS count FROM threads");
-  if (Number(count.rows[0]?.count ?? 0) > 0) return;
-  const timestamp = new Date().toISOString();
   for (const demo of demos) {
-    await getDatabase().batch([
+    const existing = await getDatabase().execute({ sql: "SELECT id FROM threads WHERE id=? LIMIT 1", args: [demo.id] });
+    if (existing.rows.length) continue;
+    const timestamp = new Date().toISOString();
+    const inboundMessageId = randomUUID();
+    const operations: Array<{ sql: string; args: Array<string | number | null> }> = [
       {
         sql: `INSERT INTO threads (id, company_name, contact_name, contact_key, subject, owner, state, is_demo, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, 'agent', ?, 1, ?, ?)`,
@@ -41,9 +149,25 @@ export async function ensureDemoThreads() {
       {
         sql: `INSERT INTO messages (id, thread_id, direction, sender, body, source, created_at)
               VALUES (?, ?, 'inbound', ?, ?, 'demo', ?)`,
-        args: [randomUUID(), demo.id, demo.contact, demo.message, timestamp]
+        args: [inboundMessageId, demo.id, demo.contact, demo.message, timestamp]
+      },
+      {
+        sql: `INSERT INTO agent_decisions (id, thread_id, message_id, intent, action, confidence, reason, reply, risk_flags_json, source, prompt_version, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'demo-seed-v2', ?)`,
+        args: [randomUUID(), demo.id, inboundMessageId, demo.decision.intent, demo.decision.action, demo.decision.confidence, demo.decision.reason, demo.decision.reply, JSON.stringify(demo.decision.riskFlags), demo.decision.source, timestamp]
       }
-    ], "write");
+    ];
+    if (demo.decision.action === "reply" && demo.decision.reply) {
+      operations.push({
+        sql: `INSERT INTO messages (id, thread_id, direction, sender, body, source, created_at)
+              VALUES (?, ?, 'outbound', 'Ledgerwise agent', ?, 'demo-agent', ?)`,
+        args: [randomUUID(), demo.id, demo.decision.reply, timestamp]
+      });
+    }
+    await getDatabase().batch(operations, "write");
+    if (demo.state === "suppressed") {
+      await saveSuppression({ company: demo.company, contactKey: demo.key, reason: demo.decision.reason, threadId: demo.id, triggeringMessageId: inboundMessageId });
+    }
   }
 }
 
@@ -126,18 +250,12 @@ export async function processDemoMessage(input: { threadId: string; message: str
           VALUES (?, ?, 'inbound', ?, ?, 'demo', ?, ?)`,
     args: [messageId, input.threadId, String(thread.contact_name), input.message, input.providerMessageId, timestamp]
   });
-  const ownedByHuman = String(thread.owner) === "human";
-  const alreadySuppressed = String(thread.state) === "suppressed" || await isSuppressed(String(thread.contact_key));
-  const result = alreadySuppressed ? suppressedContactReply() : ownedByHuman ? {
-    intent: "unknown" as const,
-    action: "handoff" as const,
-    confidence: 1,
-    reason: "A salesperson owns this conversation, so the agent cannot send automatically.",
-    reply: "",
-    riskFlags: ["human_owned"],
-    source: "policy" as const
-  } : await draftReply({ message: input.message, company: String(thread.company_name), evidence: [] });
-  const state = result.action === "suppress" ? "suppressed" : result.action === "offer_slots" ? "booking" : result.action === "handoff" ? "handoff" : "agent";
+  const owner = String(thread.owner) as ThreadOwner;
+  const currentState = String(thread.state) as ThreadState;
+  const alreadySuppressed = currentState === "suppressed" || await isSuppressed(String(thread.contact_key));
+  const protectedReply = protectedThreadReply({ state: currentState, owner, suppressed: alreadySuppressed });
+  const result = protectedReply ?? await draftReply({ message: input.message, company: String(thread.company_name), evidence: [] });
+  const state = nextThreadState(currentState, result);
   const decisionId = randomUUID();
   const operations: Array<string | { sql: string; args: Array<string | number | null> }> = [
     {
@@ -147,7 +265,7 @@ export async function processDemoMessage(input: { threadId: string; message: str
     },
     { sql: "UPDATE threads SET state=?, updated_at=? WHERE id=?", args: [state, timestamp, input.threadId] }
   ];
-  if (result.action === "reply" && result.reply && !ownedByHuman) {
+  if (result.action === "reply" && result.reply && owner !== "human") {
     operations.push({
       sql: `INSERT INTO messages (id, thread_id, direction, sender, body, source, created_at)
             VALUES (?, ?, 'outbound', 'Ledgerwise agent', ?, 'demo-agent', ?)`,

@@ -112,7 +112,7 @@ Copy [.env.example](./.env.example). Production requires durable Turso credentia
 
 Current credential-free result:
 
-- 77 JavaScript/TypeScript tests and five Python crawler tests pass.
+- 81 JavaScript/TypeScript tests and five Python crawler tests pass.
 - All six migrations apply to an empty in-memory database.
 - TypeScript passes.
 - The optimized Next.js production build passes.
