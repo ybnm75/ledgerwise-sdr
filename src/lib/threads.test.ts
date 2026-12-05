@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextThreadState, protectedThreadReply } from "@/lib/threads";
+import { humanReplyBlockReason, nextThreadState, protectedThreadReply } from "@/lib/threads";
 
 describe("conversation state priority", () => {
   it("keeps suppression permanent even when a later message asks to book", () => {
@@ -24,5 +24,17 @@ describe("conversation state priority", () => {
   it("allows a new stop request to override every non-terminal state", () => {
     expect(nextThreadState("booking", { action: "suppress" })).toBe("suppressed");
     expect(nextThreadState("agent", { action: "handoff" })).toBe("handoff");
+  });
+
+  it("allows a human owner to record a reply while keeping the handoff", () => {
+    expect(humanReplyBlockReason({ owner: "human", state: "handoff", suppressed: false })).toBeNull();
+  });
+
+  it("requires takeover before a human reply can be recorded", () => {
+    expect(humanReplyBlockReason({ owner: "agent", state: "handoff", suppressed: false })).toContain("Take over");
+  });
+
+  it("never allows a reply to a suppressed contact", () => {
+    expect(humanReplyBlockReason({ owner: "human", state: "suppressed", suppressed: true })).toContain("permanently suppressed");
   });
 });

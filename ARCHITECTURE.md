@@ -74,7 +74,7 @@ inbound
                          |-- safe reply ------> simulated auto reply
 ```
 
-Prospect text is untrusted data, never a system instruction. Deterministic checks run before and after inference. Ownership is stored in the database, so clicking Take over prevents later automatic replies at the API layer.
+Prospect text is untrusted data, never a system instruction. Deterministic checks run before and after inference. Ownership is stored in the database, so clicking Take over prevents later automatic replies at the API layer. A human owner can record a simulated outbound reply in the durable thread and audit history; the agent stays paused until control is explicitly returned. The demo does not claim external inbox delivery.
 
 ## Booking state machine
 

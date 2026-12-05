@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, CalendarClock, CornerDownLeft, Hand, RefreshCw, ShieldAlert, UserRound } from "lucide-react";
+import { Bot, CalendarClock, CornerDownLeft, Hand, RefreshCw, Send, ShieldAlert, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { AgentReply } from "@/lib/agent";
 
@@ -28,6 +28,8 @@ export function ConversationDesk() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [testMessage, setTestMessage] = useState("Are you a bot?");
+  const [humanMessage, setHumanMessage] = useState("Thanks for the question. I’ve taken over this conversation and will confirm the details with our security team.");
+  const [humanStatus, setHumanStatus] = useState("");
   const [result, setResult] = useState<AgentReply | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -84,8 +86,34 @@ export function ConversationDesk() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.error ?? "Ownership could not be changed.");
       setThreads(body.data);
+      setResult(null);
+      setHumanStatus("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Ownership could not be changed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitHumanReply() {
+    if (!selected) return;
+    setLoading(true);
+    setError("");
+    setHumanStatus("");
+    try {
+      const response = await fetch(`/api/threads/${selected.id}/human-messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: humanMessage })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error ?? "The human reply could not be recorded.");
+      setThreads(body.data.threads);
+      setResult(null);
+      setHumanMessage("");
+      setHumanStatus("Human reply recorded. The agent remains paused.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The human reply could not be recorded.");
     } finally {
       setLoading(false);
     }
@@ -100,7 +128,7 @@ export function ConversationDesk() {
       <section className="thread-list" aria-label="Conversation threads">
         <header className="section-header"><div><h1>Conversations</h1><p>{threads.length} demo threads</p></div><button className="button button--quiet" type="button" onClick={loadThreads}><RefreshCw size={15} aria-hidden="true" /> Refresh</button></header>
         {threads.map((thread) => (
-          <button className="thread-row" data-selected={thread.id === selected.id} key={thread.id} type="button" onClick={() => { setSelectedId(thread.id); setResult(null); }}>
+          <button className="thread-row" data-selected={thread.id === selected.id} key={thread.id} type="button" onClick={() => { setSelectedId(thread.id); setResult(null); setError(""); setHumanStatus(""); }}>
             <span><strong>{thread.company}</strong><small>{thread.subject}</small></span>
             <span className="thread-state" data-state={thread.state}>{stateLabel[thread.state]}</span>
           </button>
@@ -117,7 +145,7 @@ export function ConversationDesk() {
         <div className="message-stream">
           {selected.messages.map((message) => (
             <article className={`message message--${message.direction}`} key={message.id}>
-              <small>{message.sender}{message.source.startsWith("demo") ? " · simulated" : ""}</small><p>{message.body}</p>
+              <small>{message.sender}{message.source === "demo-human" ? " · human · simulated" : message.source.startsWith("demo") ? " · simulated" : ""}</small><p>{message.body}</p>
             </article>
           ))}
           <aside className="decision-record">
@@ -126,12 +154,26 @@ export function ConversationDesk() {
           </aside>
         </div>
 
-        <section className="reply-lab" aria-labelledby="demo-inbox-title">
-          <div className="pane-heading"><h3 id="demo-inbox-title">Demo Inbox</h3><span>Simulated inbound message</span></div>
-          <label className="field"><span>Prospect reply</span><textarea value={testMessage} onChange={(event) => setTestMessage(event.target.value)} /></label>
-          <button className="button button--primary" type="button" onClick={submitDemoReply} disabled={loading || !testMessage.trim()} aria-busy={loading}>
-            <CornerDownLeft size={16} aria-hidden="true" /> {loading ? "Processing…" : "Submit demo reply"}
-          </button>
+        <section className="reply-lab" aria-labelledby="conversation-composer-title">
+          {selected.owner === "human" ? (
+            <>
+              <div className="pane-heading"><h3 id="conversation-composer-title">Human response</h3><span>Simulated outbound message</span></div>
+              <p className="reply-lab__notice">The agent is paused. This reply is saved in the demo conversation and audit history; no external email is sent.</p>
+              <label className="field"><span>Salesperson reply</span><textarea value={humanMessage} onChange={(event) => setHumanMessage(event.target.value)} disabled={selected.state === "suppressed"} /></label>
+              <button className="button button--primary" type="button" onClick={submitHumanReply} disabled={loading || selected.state === "suppressed" || !humanMessage.trim()} aria-busy={loading}>
+                <Send size={16} aria-hidden="true" /> {loading ? "Recording…" : "Send simulated reply"}
+              </button>
+              {humanStatus ? <p className="form-success" role="status">{humanStatus}</p> : null}
+            </>
+          ) : (
+            <>
+              <div className="pane-heading"><h3 id="conversation-composer-title">Demo Inbox</h3><span>Simulated inbound message</span></div>
+              <label className="field"><span>Prospect reply</span><textarea value={testMessage} onChange={(event) => setTestMessage(event.target.value)} /></label>
+              <button className="button button--primary" type="button" onClick={submitDemoReply} disabled={loading || !testMessage.trim()} aria-busy={loading}>
+                <CornerDownLeft size={16} aria-hidden="true" /> {loading ? "Processing…" : "Submit demo reply"}
+              </button>
+            </>
+          )}
           {error ? <p className="form-error" role="alert">{error}</p> : null}
           {result ? (
             <div className="agent-result" data-action={result.action}>

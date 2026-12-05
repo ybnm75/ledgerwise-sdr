@@ -504,7 +504,9 @@ p { text-wrap: pretty; }
 .reply-lab { display: grid; gap: var(--space-md); padding: var(--space-xl); }
 .reply-lab .field textarea { min-height: 7rem; }
 .reply-lab > .button { justify-self: end; }
+.reply-lab__notice { max-width: 70ch; color: var(--color-muted); font-size: var(--text-sm); }
 .form-error { padding: var(--space-sm); border: 1px solid var(--color-error); border-radius: var(--radius-sm); background: var(--color-error-soft); color: var(--color-error); }
+.form-success { padding: var(--space-sm); border: 1px solid var(--color-success); border-radius: var(--radius-sm); background: var(--color-success-soft); color: var(--color-success); }
 .agent-result { padding: var(--space-lg); border: 1px solid var(--color-rule-2); border-radius: var(--radius-card); background: var(--color-paper); }
 .agent-result[data-action="handoff"], .agent-result[data-action="suppress"] { border-color: var(--color-error); }
 .agent-result__heading { display: flex; align-items: center; gap: var(--space-xs); text-transform: capitalize; }

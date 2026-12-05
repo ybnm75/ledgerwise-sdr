@@ -128,6 +128,12 @@ export function nextThreadState(current: ThreadState, result: Pick<AgentReply, "
   return "agent";
 }
 
+export function humanReplyBlockReason(input: { owner: ThreadOwner; state: ThreadState; suppressed: boolean }) {
+  if (input.suppressed || input.state === "suppressed") return "Replies are blocked because this contact is permanently suppressed.";
+  if (input.owner !== "human") return "Take over this conversation before recording a human reply.";
+  return null;
+}
+
 export async function ensureDemoThreads() {
   await ensureDatabase();
   for (const demo of demos) {
@@ -234,6 +240,46 @@ export async function changeThreadOwner(input: { threadId: string; owner: "agent
     }
   ], "write");
   await recordAuditEvent({ entityType: "thread", entityId: input.threadId, action: `owner.${input.owner}`, payload: { previous, owner: input.owner }, actor: { type: "human", id: input.actorId } });
+}
+
+export async function recordHumanReply(input: { threadId: string; message: string; actorId: string }) {
+  await ensureDatabase();
+  const result = await getDatabase().execute({
+    sql: "SELECT owner, state, contact_key, is_demo FROM threads WHERE id=? LIMIT 1",
+    args: [input.threadId]
+  });
+  const thread = result.rows[0];
+  if (!thread) throw new Error("Conversation not found.");
+  if (Number(thread.is_demo) !== 1) throw new Error("Live replies require a connected inbox provider.");
+  const suppressed = String(thread.state) === "suppressed" || await isSuppressed(String(thread.contact_key));
+  const blocked = humanReplyBlockReason({
+    owner: String(thread.owner) as ThreadOwner,
+    state: String(thread.state) as ThreadState,
+    suppressed
+  });
+  if (blocked) throw new Error(blocked);
+
+  const messageId = randomUUID();
+  const timestamp = new Date().toISOString();
+  await getDatabase().batch([
+    {
+      sql: `INSERT INTO messages (id, thread_id, direction, sender, body, source, created_at)
+            VALUES (?, ?, 'outbound', 'Ledgerwise salesperson', ?, 'demo-human', ?)`,
+      args: [messageId, input.threadId, input.message.trim(), timestamp]
+    },
+    {
+      sql: "UPDATE threads SET owner='human', state='handoff', updated_at=? WHERE id=?",
+      args: [timestamp, input.threadId]
+    }
+  ], "write");
+  await recordAuditEvent({
+    entityType: "thread",
+    entityId: input.threadId,
+    action: "human.reply",
+    payload: { messageId, demo: true },
+    actor: { type: "human", id: input.actorId }
+  });
+  return { messageId, threads: await listThreads() };
 }
 
 export async function processDemoMessage(input: { threadId: string; message: string; providerMessageId: string }) {

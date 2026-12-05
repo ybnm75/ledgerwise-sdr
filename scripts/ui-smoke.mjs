@@ -110,6 +110,26 @@ try {
     await waitForText(expectedText);
   }
 
+  await clickButton("Conversations");
+  await page.waitForSelector(".thread-row", { timeout: 15_000 });
+  const evvySelected = await page.evaluate(() => {
+    const thread = [...document.querySelectorAll(".thread-row")]
+      .find((item) => item.textContent?.includes("Evvy"));
+    if (!thread) return false;
+    thread.click();
+    return true;
+  });
+  expect(evvySelected, "The human-handoff demo thread is missing.");
+  await waitForText("Security and data-retention questions require a human response.");
+  const takeoverLabel = await page.$eval(".thread-detail__header .button", (button) => button.textContent?.trim() || "");
+  if (takeoverLabel.includes("Take over")) {
+    await clickButton("Take over");
+  }
+  await waitForText("Human owns thread");
+  await waitForText("Human response");
+  await waitForText("Send simulated reply");
+  await waitForText("no external email is sent");
+
   await clickButton("Bookings");
   await waitForText("Africa/Algiers host");
 

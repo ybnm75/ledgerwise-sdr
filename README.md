@@ -53,7 +53,7 @@ When public crawling cannot establish a gate, the Research workspace includes a 
 - Deterministic qualification with mandatory evidence gates and visible gaps.
 - Immutable outreach revisions; editing changes the content hash and requires a new approval.
 - Sandbox-only Resend delivery with persisted idempotency and failure states.
-- Persistent Demo Inbox, rules-first replies, human ownership, suppression, and duplicate-message protection.
+- Persistent Demo Inbox, rules-first replies, human ownership, audited simulated human replies, suppression, and duplicate-message protection.
 - Google Calendar free/busy calculation, working hours, buffers, minimum notice, DST handling, availability recheck, and idempotent event creation.
 - Today, Research, Outreach, Conversations, Bookings, and Activity operator screens.
 - LangSmith-compatible 150-case reply benchmark, paced for the free provider token limit, with latency, safety, quality, and zero-cash cost reporting.
@@ -112,7 +112,7 @@ Copy [.env.example](./.env.example). Production requires durable Turso credentia
 
 Current credential-free result:
 
-- 81 JavaScript/TypeScript tests and five Python crawler tests pass.
+- 87 JavaScript/TypeScript tests and five Python crawler tests pass.
 - All six migrations apply to an empty in-memory database.
 - TypeScript passes.
 - The optimized Next.js production build passes.
@@ -120,7 +120,7 @@ Current credential-free result:
 - Dependency audit reports zero known vulnerabilities.
 - Headless desktop/mobile verification signs in, opens all six desks, checks accessible control names, layout overflow, action ordering, console errors, and HTTP 5xx responses.
 - Authentication smoke test: unauthenticated 401, signed login cookie, protected 200.
-- Conversation smoke test: bot disclosure, suppression, human takeover, and handoff all pass.
+- Conversation smoke test: bot disclosure, suppression, human takeover, audited human reply, and handoff all pass.
 
 The 150-case LangSmith release result, focused research smoke test, complete scheduled research run, and production calendar flow pass.
 
