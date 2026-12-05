@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 import { isLiveHiringTrigger, qualifyEvidence, scaleEvidenceIsExplicit, triggerIsCurrent } from "./research-policy.mjs";
+import { automatedRefreshDeletes, mergeRefreshEvidence, preferredRefreshLocation } from "./research-refresh-policy.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -368,16 +369,21 @@ async function researchCompany(candidate) {
     }
     const id = companyId(domain);
     const timestamp = now();
-    const result = qualifyEvidence(supported);
+    const humanEvidenceResult = await database.execute({
+      sql: "SELECT kind, claim FROM evidence WHERE company_id = ? AND id LIKE 'manual_%'",
+      args: [id]
+    });
+    const humanEvidence = humanEvidenceResult.rows;
+    const result = qualifyEvidence(mergeRefreshEvidence(supported, humanEvidence));
+    const location = preferredRefreshLocation(extracted.company.location, humanEvidence);
     await database.batch([
       {
         sql: `INSERT INTO companies (id, name, domain, category, location, status, created_at, updated_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(domain) DO UPDATE SET name=excluded.name, category=excluded.category, location=excluded.location, status=excluded.status, updated_at=excluded.updated_at`,
-        args: [id, extracted.company.name || candidate.name, domain, extracted.company.category, extracted.company.location, result.band === "qualified" ? "qualified" : "review", timestamp, timestamp]
+        args: [id, extracted.company.name || candidate.name, domain, extracted.company.category, location, result.band === "qualified" ? "qualified" : "review", timestamp, timestamp]
       },
-      { sql: "DELETE FROM evidence WHERE company_id = ?", args: [id] },
-      { sql: "DELETE FROM contacts WHERE company_id = ?", args: [id] },
+      ...automatedRefreshDeletes(id),
       ...supported.map((item) => {
         const source = snapshots[item.sourceIndex];
         return {
@@ -393,7 +399,7 @@ async function researchCompany(candidate) {
       })),
       {
         sql: `INSERT INTO qualification_results (company_id, score, band, rationale, gates_json, gaps_json, policy_version, evaluated_at)
-              VALUES (?, ?, ?, ?, ?, ?, 'qualification-v2', ?)
+              VALUES (?, ?, ?, ?, ?, ?, 'qualification-v3-preserve-human-review', ?)
               ON CONFLICT(company_id) DO UPDATE SET score=excluded.score, band=excluded.band, rationale=excluded.rationale, gates_json=excluded.gates_json, gaps_json=excluded.gaps_json, policy_version=excluded.policy_version, evaluated_at=excluded.evaluated_at`,
         args: [id, result.score, result.band, result.rationale, JSON.stringify(result.gates), JSON.stringify(result.gaps), timestamp]
       },
